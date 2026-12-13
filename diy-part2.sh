@@ -18,8 +18,13 @@ fi
 
 # LAN 地址和网关统一使用 files/etc/config/network 中的配置。
 # 当前 LuCI 已使用 JS 状态页，无需修改旧 Lua 温度显示模板。
-# 系统版本日期由 LEDE default-settings 自动生成。
-sed -i 's/^IMG_PREFIX:=$(VERSION_DIST_SANITIZED)/IMG_PREFIX:=full-$(shell date +%Y%m%d)-$(VERSION_DIST_SANITIZED)/' include/image.mk
+# 只取一次北京时间，跨天编译时镜像名、固件内版本和 GitHub 标签也保持一致。
+release_tag=$(TZ=Asia/Shanghai date +%Y.%m.%d-%H%M)
+image_date=${release_tag%-*}
+mkdir -p files/usr/share/wyatt-ota
+printf '%s\n' "$release_tag" > files/usr/share/wyatt-ota/version
+chmod 0755 files/usr/libexec/rpcd/luci.wyatt-ota
+sed -i "s/^IMG_PREFIX:=/IMG_PREFIX:=full-${image_date//./}-/" include/image.mk
 
 # 统一连接跟踪上限，避免两条互相冲突的旧设置。
 mkdir -p files/etc/sysctl.d

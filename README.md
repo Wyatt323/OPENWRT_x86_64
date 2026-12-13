@@ -9,6 +9,18 @@ LAN 管理地址为 **192.168.3.201**，网关和 DNS 为 `192.168.3.1`，以 `f
 账号:root默认密码为：admin
 请用Google Chrome浏览器来进入WEB管理界面，其他浏览器可能不兼容！！！
 
+## 固件在线更新
+
+**首次使用**：旧固件没有此菜单。请先备份配置，再从 [本仓库的 Releases](https://github.com/Wyatt323/OPENWRT_x86_64/releases) 手动刷入包含此功能的版本。以后在 LuCI 中进入 **系统 → 固件在线更新**：
+
+1. 点击 **检查更新**，由路由器访问 `Wyatt323/OPENWRT_x86_64` 的最新正式 Release。只有标签比本机版本新时才提供下载，不自动刷写或降级。
+2. 点击 **下载并校验**。UEFI 使用 `squashfs-combined-efi.img.gz`，传统 BIOS 使用 `squashfs-combined.img.gz`。不会选取 VMDK、单独的内核或 rootfs。固件暂存于路由器，需有足够的临时空间和内存，并预留 64 MiB。
+3. 文件大小、GitHub 提供的 SHA-256 和 `sysupgrade -T` 均通过后，点击 **刷写固件**，确认版本和保留配置选项，再点击 **确认升级并重启**。默认保留配置，不保留自行安装的软件包；不保留配置时管理地址重置为 `192.168.3.201`。也可以删除已下载的固件，不执行升级。
+
+升级前请另行备份重要数据，尤其是改过分区的系统盘。刷写期间不要断电。若检查或下载失败，请检查路由器的 DNS、系统时间、GitHub 连通性和 API 限额；校验失败不会强制刷写。
+
+构建时以同一个北京时间生成固件版本文件 `/usr/share/wyatt-ota/version`、镜像日期和 Release 标签（`YYYY.MM.DD-HHMM`）。在线更新使用 GitHub 的 `releases/latest` API，与下方用于触发构建的 `Update Checker` 无关。若自行修改仓库名、标签或文件名格式，需同步调整更新程序和工作流。
+
 ## 当前主题与插件
 
 - 默认使用 [MMWX 主题](https://github.com/Wyatt323/luci-theme-mmwx)，同时内置 Argon。
@@ -26,10 +38,10 @@ LAN 管理地址为 **192.168.3.201**，网关和 DNS 为 `192.168.3.1`，以 `f
 - 正常编译时保持 `config_only` 和 `gettext_only` 均不勾选。固件编译前先验证 gettext 主机工具，再构建交叉工具链，并实际编译、链接一个 C 程序。下载阶段首次最多 35 分钟，失败后降低并发重试，最多再运行 25 分钟；校验由构建系统负责，不按文件大小删除下载内容。
 - 只缓存源码下载文件，不恢复编译产物或使用会修改 Makefile、跳过工具链的缓存插件，避免单包验证产生的不完整缓存影响固件构建。
 - 下载或编译失败时，可以在该任务的 Artifacts 中下载 `build-logs`，查看 `download.log`、`tools.log`、`gettext-host.log`、`toolchain.log`、`toolchain-check.log`、`build.log`、最终配置和源码提交版本。`gettext-config` 目录保留 gettext 的配置日志、宏和生成的头文件。
-- 如果 `make defconfig` 移除了请求的软件包，会输出警告；请求的 MMWX、OpenClash、网速测试、EQoS、LuCI 网络模块或 PCI 数据库缺失时直接停止构建。诊断日志记录所有 feeds 的实际提交版本。
+- 如果 `make defconfig` 移除了请求的软件包，会输出警告；请求的 MMWX、OpenClash、网速测试、EQoS、LuCI 网络模块、PCI 数据库或在线更新依赖缺失时直接停止构建。诊断日志记录所有 feeds 的实际提交版本。
 - Kconfig 循环依赖按错误处理，同时检查配置日志，避免只凭 Actions 的绿色状态误判配置有效。
 - 软件包全部准备好后才加载仓库配置，并用原始配置核对最终结果，避免 feeds 自动生成配置时丢失新加入的主题和插件。
-- 只有编译成功且实际生成 x86 镜像后才会上传固件和创建 Release。
+- 只有编译成功且同时生成符合命名规则的 BIOS 和 UEFI 两种 SquashFS 整盘压缩镜像后，才会上传固件和创建 Release。
 - `Update Checker` 保持手动触发，用于检查 LEDE 上游版本并按需触发主工作流；不再需要单独的 `ACTIONS_TRIGGER_PAT`。每周定时编译由主工作流负责。
 
 # 更新日志

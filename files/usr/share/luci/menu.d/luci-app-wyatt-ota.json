@@ -1,0 +1,8 @@
+{
+	"admin/system/wyatt-ota": {
+		"title": "固件在线更新",
+		"order": 75,
+		"action": { "type": "view", "path": "system/wyatt-ota" },
+		"depends": { "acl": [ "luci-app-wyatt-ota" ] }
+	}
+}

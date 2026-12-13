@@ -271,10 +271,16 @@ jobs:
       if: success() && steps.compile.outputs.status == 'success' && (env.UPLOAD_FIRMWARE == 'true' || env.UPLOAD_RELEASE == 'true')
       run: |
         cd openwrt/bin/targets/*/*
-        if ! find . -maxdepth 1 -type f \( -name '*.img' -o -name '*.img.gz' -o -name '*.vmdk' -o -name '*.qcow2' -o -name '*.vhdx' \) -print -quit | grep -q .; then
-          echo '::error::未找到 x86 固件镜像，停止发布。'
-          exit 1
-        fi
+        release_tag=$(cat "$GITHUB_WORKSPACE/openwrt/files/usr/share/wyatt-ota/version")
+        image_date=${release_tag%-*}
+        for suffix in '' '-efi'; do
+          image="full-${image_date//./}-openwrt-x86-64-generic-squashfs-combined${suffix}.img.gz"
+          if [ ! -s "$image" ]; then
+            echo "::error::缺少在线更新所需的固件 ${image}，停止发布。"
+            exit 1
+          fi
+        done
+        echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
         mkdir -p "$GITHUB_WORKSPACE/firmware"
         find . -maxdepth 1 -type f -exec cp -t "$GITHUB_WORKSPACE/firmware" {} +
         cp "$GITHUB_WORKSPACE/build-logs/source-revisions.txt" "$GITHUB_WORKSPACE/firmware/"
@@ -306,13 +312,13 @@ jobs:
         echo "::warning file=wetransfer.com::$(cat wetransfer.log | grep https)"
         echo "url=$(grep https wetransfer.log | cut -f3 -d' ')" >> "$GITHUB_OUTPUT"
 
-    - name: Generate release tag
-      id: tag
+    - name: Generate release notes
+      id: notes
       if: success() && steps.organize.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
       run: |
-        echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> "$GITHUB_OUTPUT"
         {
           echo 'MMWX 为默认主题，内置官方 OpenClash。'
+          echo '固件在线更新：LuCI → 系统 → 固件在线更新。旧版请先手动升级一次。'
           echo
           echo 'Source revisions:'
           cat build-logs/source-revisions.txt
@@ -322,11 +328,11 @@ jobs:
     - name: Upload firmware to release
       id: release
       uses: softprops/action-gh-release@v2
-      if: success() && steps.tag.outputs.status == 'success' && steps.organize.outputs.status == 'success'
+      if: success() && steps.notes.outputs.status == 'success' && steps.organize.outputs.status == 'success'
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
-        tag_name: ${{ steps.tag.outputs.release_tag }}
+        tag_name: ${{ steps.organize.outputs.release_tag }}
         body_path: release.txt
         files: ${{ env.FIRMWARE }}/*
         fail_on_unmatched_files: true

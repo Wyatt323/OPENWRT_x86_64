@@ -1,0 +1,209 @@
+#!/bin/sh
+# shellcheck shell=busybox
+# rpcd exec plugin. Only the server selects the release, image and download URL.
+case "$1" in
+	list)
+		echo '{"status":{},"check":{},"clear":{},"download":{"tag":"","sha256":""},"install":{"tag":"","sha256":"","keep":true}}'
+		exit 0 ;;
+	call) ;;
+	*) exit 1 ;;
+esac
+
+# shellcheck source=/dev/null
+. /usr/share/libubox/jshn.sh
+export LC_ALL=C
+umask 077
+repo=Wyatt323/OPENWRT_x86_64
+dir=/var/run/wyatt-ota
+image=$dir/firmware.img.gz
+current=$(cat /usr/share/wyatt-ota/version 2>/dev/null)
+boot=BIOS
+[ -d /sys/firmware/efi ] && boot=UEFI
+
+reject() {
+	json_init
+	json_add_string error "$1"
+	json_dump
+	exit 0
+}
+
+valid_tag() {
+	[ "${#1}" -eq 15 ] && printf '%s\n' "$1" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]{4}$'
+}
+
+image_name() {
+	local suffix='' date=${1%-*}
+	[ "$boot" = UEFI ] && suffix=-efi
+	printf 'full-%s-openwrt-x86-64-generic-squashfs-combined%s.img.gz' "${date//./}" "$suffix"
+}
+
+# State is replaced atomically. Polling can read it while the worker holds fd 9.
+save() {
+	phase=$1
+	message=$2
+	json_init
+	json_add_string phase "$phase"
+	json_add_string message "$message"
+	json_add_string tag "$tag"
+	json_add_string name "$name"
+	json_add_string sha256 "$sha256"
+	json_add_int size "${size:-0}"
+	json_dump > state.new && mv -f state.new state.json || exit 1
+}
+
+image_bytes() {
+	# LEDE's default BusyBox has no stat. Avoid rereading the entire image per poll.
+	# shellcheck disable=SC2012
+	ls -ln "$image" 2>/dev/null | awk '{print $5}'
+}
+
+report() {
+	local bytes=0
+	[ "$phase" != downloading ] || bytes=$(image_bytes)
+	json_add_string current "$current"
+	json_add_string boot "$boot"
+	json_add_int downloaded "${bytes:-0}"
+	json_dump
+}
+
+fail() {
+	rm -f "$image" release.json
+	save error "$1"
+	exit 1
+}
+
+fetch() {
+	curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 \
+		--max-time "$1" --max-filesize "$2" -o "$3" "$4"
+}
+
+check_release() {
+	local draft prerelease keys key asset state digest
+	fetch 60 1048576 release.json "https://api.github.com/repos/$repo/releases/latest" ||
+		fail '无法访问 GitHub Releases，请检查网络、系统时间和 API 限额。'
+	json_init
+	json_load_file release.json
+	rm -f release.json
+	json_get_var tag tag_name
+	json_get_vars draft prerelease
+	valid_tag "$tag" && [ "$draft" = 0 ] && [ "$prerelease" = 0 ] ||
+		fail '发布信息无效或版本标签格式不匹配。'
+	if [ "$tag" = "$current" ] || [ "$tag" \< "$current" ]; then
+		save latest
+		return
+	fi
+
+	name=$(image_name "$tag")
+	if ! json_is_a assets array || ! json_select assets; then
+		fail '发布页没有固件列表。'
+	fi
+	json_get_keys keys
+	for key in $keys; do
+		json_select "$key" || fail '发布文件信息无效。'
+		json_get_var asset name
+		if [ "$asset" = "$name" ]; then
+			json_get_vars state size digest
+			[ "$state" = uploaded ] && [ "${#digest}" = 71 ] &&
+				printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$' &&
+				json_is_a size int && [ "$size" -gt 0 ] && [ "$size" -lt 1073741824 ] ||
+				fail '固件尚未上传完成，或缺少有效的大小和 SHA-256。'
+			sha256=${digest#sha256:}
+			save available
+			return
+		fi
+		json_select ..
+	done
+	fail '未找到与本机启动方式对应的 SquashFS 整盘镜像。'
+}
+
+verify() {
+	local sum
+	[ "$(image_bytes)" -eq "$size" ] || fail '固件大小不匹配，请重新下载。'
+	sum=$(sha256sum "$image") || fail '无法计算固件校验值。'
+	[ "${sum%% *}" = "$sha256" ] || fail 'SHA-256 校验失败，已删除镜像。'
+	/sbin/sysupgrade -T "$image" || fail '固件未通过 sysupgrade 兼容性检查，已停止升级。'
+}
+
+download() {
+	local free mem need
+	free=$(df -k "$dir" | awk 'END {print $4}')
+	mem=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+	need=$(( (size + 1023) / 1024 + 65536 ))
+	[ "${free:-0}" -ge "$need" ] && [ "${mem:-0}" -ge "$need" ] ||
+		fail '临时空间或可用内存不足，下载后需预留 64 MiB。'
+	fetch 1800 "$size" "$image" "https://github.com/$repo/releases/download/$tag/$name" ||
+		fail '固件下载失败，请检查 GitHub 连接和可用空间后重试。'
+	save verifying
+	verify
+	save ready
+}
+
+install() {
+	# Recheck the exact bytes approved in the confirmation dialog, under the same lock.
+	verify
+	save flashing
+	if [ "$keep" = 0 ]; then set -- -n; else set --; fi
+	/sbin/sysupgrade "$@" "$image" || fail 'sysupgrade 启动失败，请检查系统日志。'
+	# Keep the image locked if ubus returns before the reboot.
+	sleep 120
+	fail '设备未按预期重启，请检查系统日志。'
+}
+
+if ! mkdir -p "$dir" || ! cd "$dir"; then reject '无法创建升级目录。'; fi
+exec 9>lock
+if ! flock -n 9; then
+	[ "$2" = status ] || reject '已有操作正在进行，请稍后再试。'
+	busy=1
+fi
+json_init
+[ ! -s state.json ] || json_load_file state.json
+json_get_vars phase tag name size sha256
+if [ -z "$busy" ]; then
+	case "$phase" in
+		checking|downloading|verifying|confirming|flashing)
+			rm -f "$image" release.json
+			save error '上次操作意外中断，请重新检查。' ;;
+	esac
+fi
+
+case "$2" in
+	status) report; exit 0 ;;
+	clear|check)
+		rm -f "$image" release.json
+		tag='' name='' size=0 sha256=''
+		if [ "$2" = clear ]; then save idle; report; exit 0; fi ;;
+esac
+if ! valid_tag "$current" || ! grep -qx "DISTRIB_TARGET='x86/64'" /etc/openwrt_release ||
+	! grep -q ' /rom squashfs ' /proc/mounts; then
+	reject '仅支持本仓库带版本标记的 x86/64 SquashFS 固件。'
+fi
+
+# Redirect all three pipes so rpcd returns immediately; the subshell inherits the lock.
+case "$2" in
+	check)
+		save checking
+		check_release </dev/null >/dev/null 2>&1 & ;;
+	download|install)
+		json_init
+		expected_tag='' expected_sum='' keep=''
+		json_load "$(cat)"
+		json_get_var expected_tag tag
+		json_get_var expected_sum sha256
+		valid_tag "$tag" && [ "$tag" \> "$current" ] && [ "$tag" = "$expected_tag" ] &&
+			[ "$name" = "$(image_name "$tag")" ] && [ -n "$sha256" ] && [ "$sha256" = "$expected_sum" ] ||
+			reject '版本或镜像已变化，请重新检查。'
+		if [ "$2" = download ]; then
+			[ "$phase" = available ] || reject '请先检查更新。'
+			save downloading
+			download </dev/null >/dev/null 2>&1 &
+		else
+			if [ "$phase" != ready ] || ! json_is_a keep boolean; then
+				reject '请先完成下载校验并确认升级选项。'
+			fi
+			json_get_var keep keep
+			save confirming
+			install </dev/null >/dev/null 2>&1 &
+		fi ;;
+	*) exit 1 ;;
+esac
+report

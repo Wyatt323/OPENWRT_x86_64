@@ -1,0 +1,11 @@
+{
+	"luci-app-wyatt-ota": {
+		"description": "Check and install firmware from Wyatt323/OPENWRT_x86_64",
+		"read": {
+			"ubus": { "luci.wyatt-ota": [ "status" ] }
+		},
+		"write": {
+			"ubus": { "luci.wyatt-ota": [ "check", "download", "install", "clear" ] }
+		}
+	}
+}
