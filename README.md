@@ -1,7 +1,9 @@
 ## 基于LEAN源码编译！
 ## 此固件默认不带Docker，需要Docker请自行fork，修改配置文件
   
-此项目每周一北京时间 00:00 触发编译；完成时间取决于 Actions 排队、依赖下载和编译耗时。也可以在 Actions → Build OpenWrt_x86_64 → Run workflow 中手动运行。
+**`apk-test` 是 APK 测试分支。** 在 Actions → Build OpenWrt_x86_64 → Run workflow 中选择 `apk-test`，两个验证选项均不勾选即可完整编译。成功后在本次运行的 Artifacts 下载 `OpenWrt_apk-test…`，保留 14 天。此分支不定时编译、不发布或清理 Releases，也不删除其他构建记录。
+
+测试固件的在线更新仍只检查本仓库的正式 Release，不会检测 Actions 测试包。手动确认升级到正式版可能会切换回 `opkg`。测试前请备份配置，原来的 `.ipk` 不能作为 `.apk` 安装。
   
 免配置，支持IPV6
   
@@ -19,7 +21,7 @@ LAN 管理地址为 **192.168.3.201**，网关和 DNS 为 `192.168.3.1`，以 `f
 
 升级前请另行备份重要数据，尤其是改过分区的系统盘。刷写期间不要断电。若检查或下载失败，请检查路由器的 DNS、系统时间、GitHub 连通性和 API 限额；校验失败不会强制刷写。
 
-构建时以同一个北京时间生成固件版本文件 `/usr/share/wyatt-ota/version`、镜像日期和 Release 标签（`YYYY.MM.DD-HHMM`）。在线更新使用 GitHub 的 `releases/latest` API，与下方用于触发构建的 `Update Checker` 无关。若自行修改仓库名、标签或文件名格式，需同步调整更新程序和工作流。
+构建时以同一个北京时间生成固件版本文件 `/usr/share/wyatt-ota/version`（`YYYY.MM.DD-HHMM`）和镜像日期。在线更新使用 GitHub 的 `releases/latest` API，与下方用于触发构建的 `Update Checker` 无关。若自行修改仓库名、标签或文件名格式，需同步调整更新程序和工作流。
 
 ## 当前主题与插件
 
@@ -30,7 +32,8 @@ LAN 管理地址为 **192.168.3.201**，网关和 DNS 为 `192.168.3.1`，以 `f
 - EQoS 使用 kenzok8 软件源的通用版本，避开 LuCI 源中仅适用于高通 NSS 的依赖。清理当前源无法选中的 MTWiFi 和旧 PPTP 服务端界面选项；SQM 继续保留。
 - 对当前 LEDE 的 dnsmasq IPset 循环依赖和网速测试的过期 Python 依赖做兼容处理；不安装本配置未使用、会生成自依赖的 Open vSwitch feed 包。
 - packages 固定为 `bdb45ca0f4b1cb38605098021012967425dcf95d`，LuCI 25.12 固定为 `e881fed794a36dd18f282a4e227b7a1ced5679e5`。这两个提交保留 LEDE 必需的 PCI 数据库和 LuCI 网络模块，避开 2026-11-17 上游将它们移至 QWRT 核心后产生的依赖缺失。
-- 继续使用 `opkg` 和 `.ipk` 包。LEDE 默认的 APK 不接受固定软件源中 `vlmcsd` 的版本号 `svn1113-r5`，因此构建会在 `make defconfig` 后检查 `USE_APK` 已关闭且 `opkg` 已选中。
+- 启用 `apk-openssl`，禁用 `opkg`。移植 [上游版本修复](https://github.com/coolsnowwolf/packages/commit/7c330ad56fadd111af921c8db9a4833035ec02c5) 中的 `vlmcsd` 部分，仅把 APK 包版本改为 `0_svn1113-r5`，不改源码版本。
+- 文件传输与高级设置的文件管理器改为安装 `.apk`，共用 LuCI 软件包管理器，不跳过签名和依赖检查。kenzok8 固定在 `5c1e294f3feb5822ca96089ecdfaa901fc5d59de` 以匹配补丁。显式包含 `mentohust` 后端。
 
 ## 验证与排查
 
@@ -39,11 +42,11 @@ LAN 管理地址为 **192.168.3.201**，网关和 DNS 为 `192.168.3.1`，以 `f
 - 正常编译时保持 `config_only` 和 `gettext_only` 均不勾选。固件编译前先验证 gettext 主机工具，再构建交叉工具链，并实际编译、链接一个 C 程序。下载阶段首次最多 35 分钟，失败后降低并发重试，最多再运行 25 分钟；校验由构建系统负责，不按文件大小删除下载内容。
 - 只缓存源码下载文件，不恢复编译产物或使用会修改 Makefile、跳过工具链的缓存插件，避免单包验证产生的不完整缓存影响固件构建。
 - 下载或编译失败时，可以在该任务的 Artifacts 中下载 `build-logs`，查看 `download.log`、`tools.log`、`gettext-host.log`、`toolchain.log`、`toolchain-check.log`、`build.log`、最终配置和源码提交版本。`gettext-config` 目录保留 gettext 的配置日志、宏和生成的头文件。
-- 如果 `make defconfig` 移除了请求的软件包，会输出警告；请求的 MMWX、OpenClash、网速测试、EQoS、LuCI 网络模块、PCI 数据库或在线更新依赖缺失时直接停止构建。诊断日志记录所有 feeds 的实际提交版本。
+- `make defconfig` 后检查包管理器、显式选择的 LuCI 应用、主题、协议、模块和关键依赖；缺失时直接停止构建。诊断日志记录所有 feeds 的实际提交版本。
 - Kconfig 循环依赖按错误处理，同时检查配置日志，避免只凭 Actions 的绿色状态误判配置有效。
 - 软件包全部准备好后才加载仓库配置，并用原始配置核对最终结果，避免 feeds 自动生成配置时丢失新加入的主题和插件。
-- 只有编译成功且同时生成符合命名规则的 BIOS 和 UEFI 两种 SquashFS 整盘压缩镜像后，才会上传固件和创建 Release。
-- `Update Checker` 保持手动触发，用于检查 LEDE 上游版本并按需触发主工作流；不再需要单独的 `ACTIONS_TRIGGER_PAT`。每周定时编译由主工作流负责。
+- 编译后核对 `.manifest` 中的包管理器、`vlmcsd` 版本、`mentohust` 和最终配置选中的 LuCI 组件，并检查 BIOS 和 UEFI 两种 SquashFS 整盘压缩镜像。全部通过后才上传测试固件。
+- `Update Checker` 保持手动触发，用于检查 LEDE 上游版本并按需触发主工作流；不再需要单独的 `ACTIONS_TRIGGER_PAT`。每周定时编译仅由 `main` 分支负责。
 
 # 更新日志
 ## 2023年6月5日

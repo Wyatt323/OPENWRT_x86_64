@@ -10,10 +10,15 @@ export GIT_TERMINAL_PROMPT=0
 test -f include/toplevel.mk
 test -f feeds/luci/luci.mk
 
+# 保留固定的 feeds，只移植 vlmcsd 的 APK 版本修复，并适配两个文件管理页面。
+patch_dir="$(dirname "${BASH_SOURCE[0]}")/patches"
+patch --batch --forward -p1 < "$patch_dir/apk/010-vlmcsd-version.patch"
+patch --batch --forward -p1 < "$patch_dir/apk/020-luci-file-install.patch"
+
 # gettext 0.22.5 的本地补丁不兼容新版 gnulib，只为此包固定兼容快照。
 if [ -f package/libs/gettext-full/Makefile ] && \
    grep -Fxq 'PKG_VERSION:=0.22.5' package/libs/gettext-full/Makefile; then
-    patch --batch --forward -p1 < "$(dirname "${BASH_SOURCE[0]}")/patches/lede/010-gettext-use-compatible-gnulib.patch"
+    patch --batch --forward -p1 < "$patch_dir/lede/010-gettext-use-compatible-gnulib.patch"
 fi
 
 # LAN 地址和网关统一使用 files/etc/config/network 中的配置。

@@ -34,8 +34,8 @@ sed -i 's/^#\(.*helloworld\)/\1/' feeds.conf.default
 echo 'src-git mcat https://github.com/thinktip/luci-theme-neobird' >>feeds.conf.default
 
 
-#加入kenzok8大佬的软件包
-echo 'src-git kenzok8 https://github.com/kenzok8/openwrt-packages' >>feeds.conf.default
+# 固定已验证文件管理器安装补丁的 kenzok8 版本。
+echo 'src-git kenzok8 https://github.com/kenzok8/openwrt-packages^5c1e294f3feb5822ca96089ecdfaa901fc5d59de' >>feeds.conf.default
 #echo 'src-git small https://github.com/kenzok8/small' >>feeds.conf.default
 
 #加入MosDNS软件

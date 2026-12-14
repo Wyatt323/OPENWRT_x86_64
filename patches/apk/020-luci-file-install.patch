@@ -1,0 +1,137 @@
+--- a/feeds/luci/applications/luci-app-filetransfer/luasrc/model/cbi/filetransfer.lua
++++ b/feeds/luci/applications/luci-app-filetransfer/luasrc/model/cbi/filetransfer.lua
+@@ -127,17 +127,16 @@
+ 	return v
+ end
+ 
+-function IsIpkFile(name)
++function IsApkFile(name)
+ 	name = name or ""
+-	local ext = string.lower(string.sub(name, -4, -1))
+-	return ext == ".ipk"
++	return name:sub(-4) == ".apk"
+ end
+ 
+ btnis = tb:option(Button, "install", translate("Install"))
+ btnis.template = "filetransfer/other_button"
+ btnis.render = function(self, section, scope)
+ 	if not inits[section] then return false end
+-	if IsIpkFile(inits[section].name) then
++	if IsApkFile(inits[section].name) then
+ 		scope.display = ""
+ 	else
+ 		scope.display = "none"
+@@ -147,8 +146,10 @@
+ end
+ 
+ btnis.write = function(self, section)
+-	local r = luci.sys.exec(string.format('opkg --force-depends install "/tmp/upload/%s"', inits[section].name))
+-	form.description = string.format('<span style="color: red">%s</span>', r)
++	local file = inits[section]
++	if not file or not IsApkFile(file.name) then return end
++	local ok = require("luci.wyatt_apk").install(dir .. fs.basename(file.name))
++	form.description = ok and "APK 安装成功" or "安装失败，请检查软件包签名、依赖和安装权限。"
+ end
+ 
+ return ful, fdl, form
+--- a/feeds/kenzok8/luci-app-advanced/luasrc/controller/fileassistant.lua
++++ b/feeds/kenzok8/luci-app-advanced/luasrc/controller/fileassistant.lua
+@@ -12,7 +12,7 @@
+     leaf("delete",  "fileassistant_delete")
+     leaf("rename",  "fileassistant_rename")
+     leaf("upload",  "fileassistant_upload")
+-    leaf("install", "fileassistant_install")
++    entry({"admin", "system", "fileassistant", "install"}, post("fileassistant_install"), nil).leaf = true
+ 
+     -- luci 23.05+ 已通过 menu.d JSON 注册菜单，无需重复
+     if nixio.fs.access("/usr/share/luci/menu.d/luci-app-advanced.json") then
+@@ -82,25 +82,10 @@
+ end
+ 
+ function fileassistant_install()
+-    local filepath = luci.http.formvalue("filepath")
+-    local isdir = luci.http.formvalue("isdir")
+-    local ext = filepath:match(".+%%.(%w+)$")
+-    filepath = filepath:gsub("<>", "/")
+-    local success
+-    if isdir == "1" then
+-        success = false
+-    elseif ext == "ipk" then
+-        success = installIPK(filepath)
+-    else
+-        success = false
+-    end
+-    list_response(nixio.fs.dirname(filepath), success)
+-end
+-
+-function installIPK(filepath)
+-    luci.sys.exec('opkg --force-depends install ' .. util.shellquote(filepath))
+-    luci.sys.exec('rm -rf /tmp/luci-*')
+-    return true
++    local filepath = luci.http.formvalue("filepath") or ""
++    local success = require("luci.wyatt_apk").install(filepath)
++    luci.http.prepare_content("application/json")
++    luci.http.write_json({ ec = success and 0 or 1 })
+ end
+ 
+ function fileassistant_upload()
+--- a/feeds/kenzok8/luci-app-advanced/htdocs/luci-static/resources/fileassistant/fb.js
++++ b/feeds/kenzok8/luci-app-advanced/htdocs/luci-static/resources/fileassistant/fb.js
+@@ -33,40 +33,24 @@
+   }
+ 
+   function installPath(filename, isdir) {
+-    if (isdir === "1") {
+-      alert('这是一个目录，请选择 ipk 文件进行安装！');
+-      return;
+-    }
+-    var isipk = isIPK(filename);
+-    if (isipk === 0) {
+-      alert('只允许安装 ipk 格式的文件！');
++    if (isdir === "1" || !/\.apk$/.test(filename)) {
++      alert('请选择 APK 软件包！');
+       return;
+     }
+     var c = confirm('你确定要安装 ' + filename + ' 吗？');
+     if (c) {
+-      iwxhr.get('/cgi-bin/luci/admin/system/fileassistant/install',
++      iwxhr.post('/cgi-bin/luci/admin/system/fileassistant/install',
+         {
+-          filepath: concatPath(currentPath, filename),
+-          isdir: isdir
++          filepath: concatPath(currentPath, filename)
+         },
+         function (x, res) {
+-          if (res.ec === 0) {
++          if (res && res.ec === 0) {
+             location.reload();
+             alert('安装成功!');
+           } else {
+-            alert('安装失败，请检查文件格式!');
++            alert('安装失败，请检查软件包签名、依赖和安装权限。');
+           }
+       });
+-    }
+-  }
+-
+-  function isIPK(filename) {
+-    var index= filename.lastIndexOf(".");
+-    var ext = filename.substr(index+1);
+-    if (ext === 'ipk') {
+-      return 1;
+-    } else {
+-      return 0;
+     }
+   }
+ 
+@@ -177,9 +161,7 @@
+           };
+ 		  
+ 		  var install_btn = ' <button class="cbi-button cbi-button-install" style="visibility: hidden;">安装</button>';
+-          var index= o.filename.lastIndexOf(".");
+-		  var ext = o.filename.substr(index+1);
+-          if (ext === 'ipk') {
++          if (o.icon === 'file-icon' && /\.apk$/.test(o.filename)) {
+             install_btn = ' <button class="cbi-button cbi-button-install">安装</button>';
+           }
+ 		  
