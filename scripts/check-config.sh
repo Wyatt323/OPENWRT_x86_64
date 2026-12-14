@@ -13,6 +13,11 @@ while IFS= read -r option; do
 done < <(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_+-]+=y$' "$requested" | sort -u)
 
 failed=0
+if ! grep -Fxq '# CONFIG_USE_APK is not set' "$generated" || ! grep -Fxq 'CONFIG_PACKAGE_opkg=y' "$generated"; then
+    echo '::error::当前软件源需要使用 opkg 打包。请检查最终配置是否禁用了 USE_APK 并启用了 PACKAGE_opkg。'
+    failed=1
+fi
+
 for package in luci-theme-mmwx luci-app-openclash luci-app-netspeedtest luci-app-eqos luci-mod-network pciids \
     luci-mod-system rpcd jshn curl ca-bundle flock; do
     option="CONFIG_PACKAGE_${package}=y"

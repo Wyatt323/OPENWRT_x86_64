@@ -30,6 +30,7 @@ LAN 管理地址为 **192.168.3.201**，网关和 DNS 为 `192.168.3.1`，以 `f
 - EQoS 使用 kenzok8 软件源的通用版本，避开 LuCI 源中仅适用于高通 NSS 的依赖。清理当前源无法选中的 MTWiFi 和旧 PPTP 服务端界面选项；SQM 继续保留。
 - 对当前 LEDE 的 dnsmasq IPset 循环依赖和网速测试的过期 Python 依赖做兼容处理；不安装本配置未使用、会生成自依赖的 Open vSwitch feed 包。
 - packages 固定为 `bdb45ca0f4b1cb38605098021012967425dcf95d`，LuCI 25.12 固定为 `e881fed794a36dd18f282a4e227b7a1ced5679e5`。这两个提交保留 LEDE 必需的 PCI 数据库和 LuCI 网络模块，避开 2026-11-17 上游将它们移至 QWRT 核心后产生的依赖缺失。
+- 继续使用 `opkg` 和 `.ipk` 包。LEDE 默认的 APK 不接受固定软件源中 `vlmcsd` 的版本号 `svn1113-r5`，因此构建会在 `make defconfig` 后检查 `USE_APK` 已关闭且 `opkg` 已选中。
 
 ## 验证与排查
 
