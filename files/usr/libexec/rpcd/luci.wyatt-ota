@@ -14,7 +14,7 @@ esac
 export LC_ALL=C
 umask 077
 repo=Wyatt323/OPENWRT_x86_64
-dir=/var/run/wyatt-ota
+dir=/var/run/wyatt-ota-minimalist
 image=$dir/firmware.img.gz
 current=$(cat /usr/share/wyatt-ota/version 2>/dev/null)
 boot=BIOS
@@ -34,7 +34,7 @@ valid_tag() {
 image_name() {
 	local suffix='' date=${1%-*}
 	[ "$boot" = UEFI ] && suffix=-efi
-	printf 'full-%s-openwrt-x86-64-generic-squashfs-combined%s.img.gz' "${date//./}" "$suffix"
+	printf 'minimalist-%s-openwrt-x86-64-generic-squashfs-combined%s.img.gz' "${date//./}" "$suffix"
 }
 
 # State is replaced atomically. Polling can read it while the worker holds fd 9.
@@ -78,16 +78,24 @@ fetch() {
 }
 
 check_release() {
-	local draft prerelease keys key asset state digest
-	fetch 60 1048576 release.json "https://api.github.com/repos/$repo/releases/latest" ||
+	local draft prerelease keys key asset state digest selected
+	# Do not feed the entire multi-release response into jshn (shell env size limit).
+	fetch 60 4194304 release.json "https://api.github.com/repos/$repo/releases?per_page=50" ||
 		fail '无法访问 GitHub Releases，请检查网络、系统时间和 API 限额。'
+	selected=$(jsonfilter -i release.json -e '@[*].tag_name' |
+		grep -E '^minimalist-[0-9]{4}[.][0-9]{2}[.][0-9]{2}-[0-9]{4}$' |
+		sort -r | head -n 1)
+	valid_tag "${selected#minimalist-}" || fail '未找到 Minimalist 极简版发布，不会切换到完整版。'
+	fetch 60 1048576 release.json "https://api.github.com/repos/$repo/releases/tags/$selected" ||
+		fail '无法读取极简版发布详情。'
 	json_init
-	json_load_file release.json
+	json_load_file release.json || fail '发布信息格式错误。'
 	rm -f release.json
 	json_get_var tag tag_name
 	json_get_vars draft prerelease
-	valid_tag "$tag" && [ "$draft" = 0 ] && [ "$prerelease" = 0 ] ||
-		fail '发布信息无效或版本标签格式不匹配。'
+	[ "$tag" = "$selected" ] && [ "$draft" = 0 ] && [ "$prerelease" = 1 ] ||
+		fail '发布信息无效或不是极简版通道。'
+	tag=${tag#minimalist-}
 	if [ "$tag" = "$current" ] || [ "$tag" \< "$current" ]; then
 		save latest
 		return
@@ -131,7 +139,7 @@ download() {
 	need=$(( (size + 1023) / 1024 + 65536 ))
 	[ "${free:-0}" -ge "$need" ] && [ "${mem:-0}" -ge "$need" ] ||
 		fail '临时空间或可用内存不足，下载后需预留 64 MiB。'
-	fetch 1800 "$size" "$image" "https://github.com/$repo/releases/download/$tag/$name" ||
+	fetch 1800 "$size" "$image" "https://github.com/$repo/releases/download/minimalist-$tag/$name" ||
 		fail '固件下载失败，请检查 GitHub 连接和可用空间后重试。'
 	save verifying
 	verify

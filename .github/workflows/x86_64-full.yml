@@ -8,12 +8,11 @@
 # Description: Build OpenWrt using GitHub Actions
 #
 
-name: Build OpenWrt_x86_64
-run-name: ${{ inputs.gettext_only && 'Validate gettext host build' || (inputs.config_only && 'Validate OpenWrt configuration' || 'Build OpenWrt_x86_64') }}
+name: Build OpenWrt Minimalist
+run-name: ${{ inputs.gettext_only && 'Validate gettext host build' || ((github.event_name == 'push' || inputs.config_only) && 'Validate Minimalist configuration' || 'Build Minimalist') }}
 
 permissions:
   contents: write
-  actions: write
 
 defaults:
   run:
@@ -24,13 +23,10 @@ concurrency:
   cancel-in-progress: false
 
 on:
-  repository_dispatch:
+  push:
+    branches: [Minimalist]
   workflow_dispatch:
     inputs:
-      ssh:
-        description: 'SSH connection to Actions'
-        required: false
-        default: 'false'
       config_only:
         description: '只验证源码和最终配置，不下载或编译固件'
         type: boolean
@@ -41,25 +37,23 @@ on:
         type: boolean
         required: false
         default: false
-  schedule:
-    - cron: 00 16 * * 0
 
 env:
   REPO_URL: https://github.com/coolsnowwolf/lede
-  REPO_BRANCH: master
+  LEDE_REV: 4c99a1b508c75ce41237f5826bc4a7f43b583b07
+  CONFIG_ONLY: ${{ github.event_name == 'push' || inputs.config_only }}
   FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: x86_64-full.config
+  CONFIG_FILE: x86_64-minimalist.config
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
-  UPLOAD_COWTRANSFER: false
-  UPLOAD_WETRANSFER: false
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/Minimalist'
     runs-on: ubuntu-22.04
     timeout-minutes: 360
 
@@ -83,7 +77,7 @@ jobs:
 
 
     - name: 释放磁盘空间
-      if: inputs.config_only != true
+      if: env.CONFIG_ONLY != 'true'
       uses: jlumbroso/free-disk-space@main
       with:
         # this might remove tools that are actually needed,
@@ -100,7 +94,6 @@ jobs:
     - name: Initialization environment
       env:
         DEBIAN_FRONTEND: noninteractive
-        CONFIG_ONLY: ${{ inputs.config_only }}
       run: |
         if [ "$CONFIG_ONLY" != 'true' ]; then
           sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -121,18 +114,21 @@ jobs:
       working-directory: /workdir
       run: |
         df -hT $PWD
-        git clone --depth 1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+        git init -q openwrt
+        git -C openwrt remote add origin "$REPO_URL"
+        git -C openwrt fetch --depth 1 origin "$LEDE_REV"
+        git -C openwrt checkout --detach FETCH_HEAD
         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
     - name: Restore downloaded sources
       id: downloads-cache
-      if: inputs.config_only != true
+      if: env.CONFIG_ONLY != 'true'
       uses: actions/cache/restore@v4
       continue-on-error: true
       with:
         path: /workdir/openwrt/dl
-        key: ${{ runner.os }}-lede-dl-${{ hashFiles('x86_64-full.config', 'diy-part*.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ${{ runner.os }}-lede-dl-${{ hashFiles('x86_64-minimalist.config', 'diy-part*.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
-          ${{ runner.os }}-lede-dl-${{ hashFiles('x86_64-full.config', 'diy-part*.sh') }}-
+          ${{ runner.os }}-lede-dl-${{ hashFiles('x86_64-minimalist.config', 'diy-part*.sh') }}-
           ${{ runner.os }}-lede-dl-
 
     - name: Load custom feeds
@@ -147,7 +143,11 @@ jobs:
       run: cd openwrt && ./scripts/feeds update -a
 
     - name: Install feeds
-      run: cd openwrt && ./scripts/feeds install -a
+      run: |
+        cd openwrt
+        ./scripts/feeds install -a
+        ./scripts/feeds install -p istore luci-app-store
+        test -f package/feeds/istore/luci-app-store/Makefile
 
     - name: Load custom configuration
       run: |
@@ -159,13 +159,6 @@ jobs:
         bash "$GITHUB_WORKSPACE/$DIY_P2_SH"
         # feeds 命令可能自动生成 .config，最后再加载用户选择。
         cp "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
-
-    - name: SSH connection to Actions
-      uses: P3TERX/ssh2actions@v1.0.0
-      if: inputs.config_only != true && (github.event.inputs.ssh == 'true' || contains(github.event.action, 'ssh'))
-      env:
-        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
 
     - name: Validate final configuration
       run: |
@@ -183,10 +176,7 @@ jobs:
         {
           echo "LEDE=$(git rev-parse HEAD)"
           echo "LuCI=$(git -C feeds/luci rev-parse HEAD)"
-          echo "Argon=$(git -C package/luci-theme-argon rev-parse HEAD)"
           echo "MMWX=$(git -C package/luci-theme-mmwx rev-parse HEAD)"
-          echo "OpenClash=$(git -C package/lean/OpenClash rev-parse HEAD)"
-          echo "NetSpeedTest=$(git -C package/lean/NetSpeedTest rev-parse HEAD)"
           for feed in feeds/*; do
             if [ -e "$feed/.git" ]; then
               echo "feed:${feed##*/}=$(git -C "$feed" rev-parse HEAD)"
@@ -196,7 +186,7 @@ jobs:
 
     - name: Download package
       id: package
-      if: inputs.config_only != true
+      if: env.CONFIG_ONLY != 'true'
       timeout-minutes: 75
       env:
         BUILD_LOG_DIR: ${{ github.workspace }}/build-logs
@@ -213,7 +203,7 @@ jobs:
         key: ${{ steps.downloads-cache.outputs.cache-primary-key }}
 
     - name: Compile and verify gettext host tools
-      if: inputs.config_only != true
+      if: env.CONFIG_ONLY != 'true'
       timeout-minutes: 75
       env:
         BUILD_LOG_DIR: ${{ github.workspace }}/build-logs
@@ -222,7 +212,7 @@ jobs:
         bash "$GITHUB_WORKSPACE/scripts/build-gettext-host.sh"
 
     - name: Compile and verify cross toolchain
-      if: inputs.config_only != true && inputs.gettext_only != true
+      if: env.CONFIG_ONLY != 'true' && inputs.gettext_only != true
       timeout-minutes: 120
       env:
         BUILD_LOG_DIR: ${{ github.workspace }}/build-logs
@@ -232,7 +222,7 @@ jobs:
 
     - name: Compile the firmware
       id: compile
-      if: inputs.config_only != true && inputs.gettext_only != true
+      if: env.CONFIG_ONLY != 'true' && inputs.gettext_only != true
       run: |
         cd openwrt
         echo -e "$(nproc) thread compile"
@@ -271,10 +261,13 @@ jobs:
       if: success() && steps.compile.outputs.status == 'success' && (env.UPLOAD_FIRMWARE == 'true' || env.UPLOAD_RELEASE == 'true')
       run: |
         cd openwrt/bin/targets/*/*
+        set -- *.manifest
+        test "$#" -eq 1
+        bash "$GITHUB_WORKSPACE/scripts/check-config.sh" "$GITHUB_WORKSPACE/$CONFIG_FILE" "$GITHUB_WORKSPACE/openwrt/.config" "$1"
         release_tag=$(cat "$GITHUB_WORKSPACE/openwrt/files/usr/share/wyatt-ota/version")
         image_date=${release_tag%-*}
         for suffix in '' '-efi'; do
-          image="full-${image_date//./}-openwrt-x86-64-generic-squashfs-combined${suffix}.img.gz"
+          image="minimalist-${image_date//./}-openwrt-x86-64-generic-squashfs-combined${suffix}.img.gz"
           if [ ! -s "$image" ]; then
             echo "::error::缺少在线更新所需的固件 ${image}，停止发布。"
             exit 1
@@ -291,34 +284,16 @@ jobs:
       uses: actions/upload-artifact@v4
       if: success() && steps.organize.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
       with:
-        name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        name: OpenWrt_Minimalist${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}
-
-    - name: Upload firmware to cowtransfer
-      id: cowtransfer
-      if: success() && steps.organize.outputs.status == 'success' && env.UPLOAD_COWTRANSFER == 'true'
-      run: |
-        curl -fsSL git.io/file-transfer | sh
-        ./transfer cow --block 2621440 -s -p 64 --no-progress ${FIRMWARE} 2>&1 | tee cowtransfer.log
-        echo "::warning file=cowtransfer.com::$(cat cowtransfer.log | grep https)"
-        echo "url=$(grep https cowtransfer.log | cut -f3 -d' ')" >> "$GITHUB_OUTPUT"
-
-    - name: Upload firmware to WeTransfer
-      id: wetransfer
-      if: success() && steps.organize.outputs.status == 'success' && env.UPLOAD_WETRANSFER == 'true'
-      run: |
-        curl -fsSL git.io/file-transfer | sh
-        ./transfer wet -s -p 16 --no-progress ${FIRMWARE} 2>&1 | tee wetransfer.log
-        echo "::warning file=wetransfer.com::$(cat wetransfer.log | grep https)"
-        echo "url=$(grep https wetransfer.log | cut -f3 -d' ')" >> "$GITHUB_OUTPUT"
 
     - name: Generate release notes
       id: notes
       if: success() && steps.organize.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
       run: |
         {
-          echo 'MMWX 为默认主题，内置官方 OpenClash。'
-          echo '固件在线更新：LuCI → 系统 → 固件在线更新。旧版请先手动升级一次。'
+          echo 'Minimalist 极简版：仅 MMWX 主题，内置 iStore 应用商店。'
+          echo '固件在线更新：LuCI → 系统 → 固件在线更新。首次切换到极简版请先备份并手动刷入。'
           echo
           echo 'Source revisions:'
           cat build-logs/source-revisions.txt
@@ -332,31 +307,11 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
-        tag_name: ${{ steps.organize.outputs.release_tag }}
+        tag_name: minimalist-${{ steps.organize.outputs.release_tag }}
+        name: Minimalist ${{ steps.organize.outputs.release_tag }}
+        target_commitish: ${{ github.sha }}
+        prerelease: true
+        make_latest: false
         body_path: release.txt
         files: ${{ env.FIRMWARE }}/*
         fail_on_unmatched_files: true
-
-    # - name: Delete workflow runs
-    #   uses: GitRML/delete-workflow-runs@main
-    #   with:
-    #     retain_days: 1
-    #     keep_minimum_runs: 1
-
-    - name: Delete workflow runs
-      if: always() && inputs.config_only != true && inputs.gettext_only != true
-      continue-on-error: true
-      uses: GitRML/delete-workflow-runs@main
-      with:
-        retain_days: 1
-        keep_minimum_runs: 1
-
-    - name: Remove old Releases
-      uses: dev-drprasad/delete-older-releases@v0.1.0
-      if: success() && steps.release.outcome == 'success' && env.UPLOAD_RELEASE == 'true'
-      continue-on-error: true
-      with:
-        keep_latest: 30
-        delete_tags: true
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

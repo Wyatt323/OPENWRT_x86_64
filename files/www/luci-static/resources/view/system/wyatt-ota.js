@@ -86,7 +86,7 @@ return view.extend({
 	update(data) {
 		const phase = data.phase || 'idle';
 		const message = busy[phase] || data.message || data.error || ({
-			idle: '点击“检查更新”获取最新正式版。',
+			idle: '点击“检查更新”获取最新 Minimalist 极简版。',
 			latest: data.current === data.tag ? '当前已是最新版本。' : '本机版本较新，不提供降级。',
 			available: '发现新版本。下载并校验后，还需手动确认刷写。',
 			ready: 'SHA-256 和 sysupgrade 兼容性检查已通过，可以升级。'
@@ -94,8 +94,8 @@ return view.extend({
 		const rows = [
 			row('当前版本', data.current || '未知'),
 			row('启动方式', data.boot || '未知'),
-			row('更新来源', link(releases, 'Wyatt323/OPENWRT_x86_64 · GitHub Releases')),
-			row('发布版本', data.tag ? link(`${releases}/tag/${encodeURIComponent(data.tag)}`, data.tag) : '—')
+			row('更新来源', link(releases, 'Wyatt323/OPENWRT_x86_64 · Minimalist')),
+			row('发布版本', data.tag ? link(`${releases}/tag/minimalist-${encodeURIComponent(data.tag)}`, data.tag) : '—')
 		];
 		if (data.name) rows.push(row('固件文件', data.name));
 		if (data.size) rows.push(row('文件大小', mib(data.size)));
@@ -153,7 +153,7 @@ return view.extend({
 		this.update(data);
 		return E('div', {}, [
 			E('h2', {}, [ '固件在线更新' ]),
-			E('p', { 'class': 'cbi-section-descr' }, [ '仅适用于本仓库的 x86/64 SquashFS 固件。升级前请先',
+			E('p', { 'class': 'cbi-section-descr' }, [ '仅适用于本仓库 Minimalist 极简版的 x86/64 SquashFS 固件。升级前请先',
 				link(L.url('admin', 'system', 'flash'), '备份配置'), '。' ]),
 			this.panel
 		]);

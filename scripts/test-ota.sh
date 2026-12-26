@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 plugin=files/usr/libexec/rpcd/luci.wyatt-ota
 jshn_sh=${JSHN_SH:-/usr/share/libubox/jshn.sh}
-for tool in jq flock sha256sum jshn; do command -v "$tool" >/dev/null; done
+for tool in jq flock jsonfilter sha256sum jshn; do command -v "$tool" >/dev/null; done
 test -r "$jshn_sh"
 export fixture
 fixture=$(mktemp -d)
@@ -13,7 +13,7 @@ export PATH="$fixture:$PATH"
 
 # Never run the installed sysupgrade, read the host's version, or contact GitHub.
 sed -e "s|/usr/share/libubox/jshn.sh|$jshn_sh|g" \
-    -e "s|/var/run/wyatt-ota|$fixture/work|g" \
+    -e "s|/var/run/wyatt-ota-minimalist|$fixture/work|g" \
     -e "s|/usr/share/wyatt-ota/version|$fixture/version|g" \
     -e "s|/sys/firmware/efi|$fixture/efi|g" \
     -e "s|/etc/openwrt_release|$fixture/release|g" \
@@ -25,8 +25,9 @@ cat > "$fixture/curl" <<'STUB'
 #!/bin/sh
 while [ "$1" != -o ]; do shift; done
 case "$3" in
-    https://api.github.com/repos/Wyatt323/OPENWRT_x86_64/releases/latest) cp "$fixture/github" "$2" ;;
-    https://github.com/Wyatt323/OPENWRT_x86_64/releases/download/*) cp "$fixture/payload" "$2" ;;
+    https://api.github.com/repos/Wyatt323/OPENWRT_x86_64/releases?per_page=50) cp "$fixture/list" "$2" ;;
+    https://api.github.com/repos/Wyatt323/OPENWRT_x86_64/releases/tags/minimalist-2026.12.07-0849) cp "$fixture/github" "$2" ;;
+    https://github.com/Wyatt323/OPENWRT_x86_64/releases/download/minimalist-2026.12.07-0849/minimalist-*) cp "$fixture/payload" "$2" ;;
     *) exit 1 ;;
 esac
 STUB
@@ -42,10 +43,10 @@ echo '/dev/root /rom squashfs ro 0 0' > "$fixture/mounts"
 echo 'MemAvailable: 1000000 kB' > "$fixture/meminfo"
 printf 'test' > "$fixture/payload"
 sum=$(sha256sum "$fixture/payload" | awk '{print $1}')
-base=full-20261207-openwrt-x86-64-generic-squashfs-combined
+base=minimalist-20261207-openwrt-x86-64-generic-squashfs-combined
 tag=2026.12.07-0849
 cat > "$fixture/github" <<JSON
-{"tag_name":"$tag","draft":false,"prerelease":false,"assets":[
+{"tag_name":"minimalist-$tag","draft":false,"prerelease":true,"assets":[
  {"name":"$base.vmdk","state":"uploaded","size":4,"digest":"sha256:$sum"},
  {"name":"$base.img.gz","state":"uploaded","size":4,"digest":"sha256:$sum"},
  {"name":"$base-efi.img.gz","state":"uploaded","size":4,"digest":"sha256:$sum"}]}
@@ -64,6 +65,10 @@ wait_for() {
 }
 check() { call check >/dev/null; wait_for "$1"; }
 request="{\"tag\":\"$tag\",\"sha256\":\"$sum\"}"
+echo 2026.12.06-2359 > "$fixture/version"
+echo '[{"tag_name":"2027.01.01-0000"}]' > "$fixture/list"
+check error
+echo '[{"tag_name":"2027.01.01-0000"},{"tag_name":"minimalist-2026.11.30-0822"},{"tag_name":"minimalist-2026.12.07-0849"}]' > "$fixture/list"
 for version in "$tag" 2026.12.08-0000; do
     echo "$version" > "$fixture/version"
     check latest
@@ -98,6 +103,12 @@ for keep in true false; do
     call install "$(jq -c ".keep=$keep" <<< "$request")" >/dev/null; wait_for error
 done
 printf '%s\n' "$fixture/work/firmware.img.gz" "-n $fixture/work/firmware.img.gz" | diff -u - "$fixture/flash-args"
+cp "$fixture/github" "$fixture/original"
+for filter in '.prerelease=false' '.draft=true' '.tag_name="2026.12.07-0849"' '.assets[2].name |= sub("^minimalist-";"full-")'; do
+    jq "$filter" "$fixture/original" > "$fixture/github"
+    check error
+done
+cp "$fixture/original" "$fixture/github"
 jq 'del(.assets[2].digest)' "$fixture/github" > "$fixture/no-digest"
 mv "$fixture/no-digest" "$fixture/github"
 check error

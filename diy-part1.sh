@@ -22,25 +22,6 @@ sed -i -E \
 grep -Fxq 'src-git packages https://github.com/coolsnowwolf/packages.git^bdb45ca0f4b1cb38605098021012967425dcf95d' feeds.conf.default
 grep -Fxq 'src-git luci https://github.com/coolsnowwolf/luci.git^e881fed794a36dd18f282a4e227b7a1ced5679e5' feeds.conf.default
 
-# Uncomment a feed source
-sed -i 's/^#\(.*helloworld\)/\1/' feeds.conf.default
-
-# Add a feed source
-#echo 'src-git helloworld https://github.com/fw876/helloworld' >>feeds.conf.default
-
-#加入mcat主题
-#echo 'src-git mcat https://github.com/Wyatt323/luci-theme-mcat' >>feeds.conf.default、
-
-echo 'src-git mcat https://github.com/thinktip/luci-theme-neobird' >>feeds.conf.default
-
-
-#加入kenzok8大佬的软件包
-echo 'src-git kenzok8 https://github.com/kenzok8/openwrt-packages' >>feeds.conf.default
-#echo 'src-git small https://github.com/kenzok8/small' >>feeds.conf.default
-
-#加入MosDNS软件
-echo 'src-git mosdns https://github.com/sbwml/luci-app-mosdns' >>feeds.conf.default
-
-#加入 DDNSTO到feeds配置文件里
-echo 'src-git nas https://github.com/linkease/nas-packages.git;master' >> feeds.conf.default
-echo 'src-git nas_luci https://github.com/linkease/nas-packages-luci.git;main' >> feeds.conf.default
+# 只加载基础 packages、LuCI 和官方 iStore，不拉取完整版的第三方插件源。
+sed -i -E '/^src-git(-full)? (packages|luci) /!d' feeds.conf.default
+echo 'src-git istore https://github.com/linkease/istore.git^326d21c5a9246f7828db4314349fb2483faf10b0' >> feeds.conf.default

@@ -24,7 +24,7 @@ image_date=${release_tag%-*}
 mkdir -p files/usr/share/wyatt-ota
 printf '%s\n' "$release_tag" > files/usr/share/wyatt-ota/version
 chmod 0755 files/usr/libexec/rpcd/luci.wyatt-ota
-sed -i "s/^IMG_PREFIX:=/IMG_PREFIX:=full-${image_date//./}-/" include/image.mk
+sed -i "s/^IMG_PREFIX:=/IMG_PREFIX:=minimalist-${image_date//./}-/" include/image.mk
 
 # 统一连接跟踪上限，避免两条互相冲突的旧设置。
 mkdir -p files/etc/sysctl.d
@@ -33,41 +33,14 @@ if [ -f files/etc/shadow ]; then
     chmod 0600 files/etc/shadow
 fi
 
-# 使用独立的 Argon 源，先移除 feed 安装的同名包链接。
-./scripts/feeds uninstall luci-theme-argon
-# 新版 Argon 已集成设置及翻译，旧插件会覆盖同名中文包并引入缺失依赖。
-./scripts/feeds uninstall luci-app-argon-config
-git clone https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon
-
-# 本固件不使用 Open vSwitch；当前 feed 的同名 PROVIDES 会生成自依赖。
+# 避免 LEDE 默认脚本将软件源改为旧版本并去掉系统 opkg 的签名检查。
+sed -i '/distfeeds[.]conf/d; /check_signature/d' package/lean/default-settings/files/zzz-default-settings
 ./scripts/feeds uninstall openvswitch ovn ovsd
-
-# LuCI feed 的 EQoS 依赖高通 NSS；x86 使用已添加的 kenzok8 通用版本。
-./scripts/feeds uninstall luci-app-eqos
-./scripts/feeds install -p kenzok8 luci-app-eqos
-
-# dnsmasq 的 IPset 子选项依赖 dnsmasq-full，不能再反向成为包本身的条件。
-# 本固件供 OpenClash 使用，始终提供 IPset 内核模块。
 sed -i 's/+PACKAGE_dnsmasq_full_ipset:kmod-ipt-ipset/+kmod-ipt-ipset/g' package/network/services/dnsmasq/Makefile
 
-# 添加 MMWX 主题，首次启动默认启用。
-git clone https://github.com/Wyatt323/luci-theme-mmwx.git package/luci-theme-mmwx
+# 只安装 MMWX；不依赖 Argon 或 Bootstrap。
+git init -q package/luci-theme-mmwx
+git -C package/luci-theme-mmwx fetch --depth 1 https://github.com/Wyatt323/luci-theme-mmwx.git cc35d6a599c7e0b05ea37510d3d0cf16159bee28
+git -C package/luci-theme-mmwx checkout -q --detach FETCH_HEAD
 mkdir -p files/etc/uci-defaults
-cp package/luci-theme-mmwx/examples/99-mmwx-default files/etc/uci-defaults/
-chmod 0755 files/etc/uci-defaults/99-mmwx-default
-
-# 下载实际启用的额外插件。未启用的插件可从 feeds 中另行选择。
-mkdir -p package/lean
-# luci-proto-minieap 已由 LuCI feed 提供，不重复拉取旧版本。
-git clone --depth=1 https://github.com/BoringCat/luci-app-mentohust package/lean/luci-app-mentohust
-
-# OpenClash 仅使用 vernesong 官方源码。VSSR 已停用。
-./scripts/feeds uninstall luci-app-openclash
-git clone --depth=1 https://github.com/vernesong/OpenClash package/lean/OpenClash
-
-git clone --depth=1 https://github.com/esirplayground/luci-app-poweroff package/lean/luci-app-poweroff
-# 原作者当前仓库同时提供测速界面、homebox 和 Ookla 依赖。
-git clone --depth=1 https://github.com/sirpdboy/NetSpeedTest.git package/lean/NetSpeedTest
-# 自带 speedtest 脚本不使用 pkg_resources；当前 Python feed 已移除此子包。
-sed -i 's/ +python3-pkg-resources//g' package/lean/NetSpeedTest/luci-app-netspeedtest/Makefile
-git clone --depth=1 https://github.com/nickilchen/luci-app-socat package/lean/luci-app-socat
+install -m 0755 package/luci-theme-mmwx/examples/99-mmwx-default files/etc/uci-defaults/99-mmwx-default
