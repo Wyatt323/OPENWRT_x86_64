@@ -28,6 +28,10 @@ for pkg in luci-theme-mmwx luci-app-store luci-app-firewall luci-app-package-man
     fi
 done
 while read -r pkg; do
+    # Kconfig 可单独启用插件的 INCLUDE 开关，它们不是包名；实际清单不跳过任何包。
+    if [[ -z "$manifest" && "$pkg" == luci-app-*_INCLUDE_* ]]; then
+        continue
+    fi
     case "$pkg" in
         luci-theme-mmwx|luci-app-firewall|luci-app-store|luci-app-package-manager) ;;
         luci-theme-*|luci-app-*|apk-openssl)
