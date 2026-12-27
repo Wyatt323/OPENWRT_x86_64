@@ -13,6 +13,12 @@ while IFS= read -r option; do
 done < <(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_+-]+=y$' "$requested" | sort -u)
 
 failed=0
+for opt in PACKAGE_dropbear DROPBEAR_SFTPSERVER PACKAGE_openssh-sftp-server; do
+    if ! grep -Fxq "CONFIG_${opt}=y" "$generated"; then
+        echo "::error::缺少 SFTP 配置：$opt"
+        failed=1
+    fi
+done
 for package in luci-theme-mmwx luci-app-openclash luci-app-netspeedtest luci-app-eqos luci-mod-network pciids \
     luci-mod-system rpcd jshn curl ca-bundle flock; do
     option="CONFIG_PACKAGE_${package}=y"
