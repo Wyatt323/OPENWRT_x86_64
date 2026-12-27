@@ -16,7 +16,7 @@ for manifest in "$@"; do
         }
         $2 == "-" { version[$1] = $3 }
         END {
-            required["apk-openssl"] = required["mentohust"] = 1
+            required["dropbear"] = required["openssh-sftp-server"] = required["apk-openssl"] = required["mentohust"] = 1
             if (!count) { print "::error::最终配置中没有 LuCI 组件。"; failed = 1 }
             if ("opkg" in version) { print "::error::固件中仍包含 opkg。"; failed = 1 }
             if (version["vlmcsd"] != "0_svn1113-r5") {

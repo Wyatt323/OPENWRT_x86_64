@@ -7,6 +7,12 @@ test -f "$requested"
 test -f "$generated"
 
 failed=0
+for opt in PACKAGE_dropbear DROPBEAR_SFTPSERVER PACKAGE_openssh-sftp-server; do
+    if ! grep -Fxq "CONFIG_${opt}=y" "$generated"; then
+        echo "::error::缺少 SFTP 配置：$opt"
+        failed=1
+    fi
+done
 if ! grep -Fxq 'CONFIG_USE_APK=y' "$generated" || ! grep -Fxq 'CONFIG_PACKAGE_apk-openssl=y' "$generated" ||
    grep -Eq '^CONFIG_PACKAGE_opkg=[ym]$' "$generated"; then
     echo '::error::APK 测试需要 USE_APK 和 apk-openssl，且不能选中 opkg。'
