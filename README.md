@@ -1,12 +1,17 @@
-## 基于LEAN源码编译！
-## 此固件默认不带Docker，需要Docker请自行fork，修改配置文件
-  
-此项目每周一北京时间 00:00 触发编译；完成时间取决于 Actions 排队、依赖下载和编译耗时。也可以在 Actions → Build OpenWrt_x86_64 → Run workflow 中手动运行。
-  
+# 固件在线更新（OTA）开发专用分支
+
+**Firmware-Online-Update-Dev** 专门用于开发和测试 OpenWrt 的 LuCI 固件在线更新功能。开发入口：**系统 → 固件在线更新**。
+
+测试范围包括检查 GitHub Releases、匹配 BIOS / UEFI 镜像、下载与校验固件，以及确认升级流程。
+
+日常使用请选择 [main（完整版）](https://github.com/Wyatt323/OPENWRT_x86_64/tree/main) 或 [Minimalist（极简版）](https://github.com/Wyatt323/OPENWRT_x86_64/tree/Minimalist)。本分支不作为日常刷机的稳定版本。
+
+## 基础固件说明
+
 免配置，支持IPV6
   
 LAN 管理地址为 **192.168.3.201**，网关和 DNS 为 `192.168.3.1`，以 `files/etc/config/network` 为准。
-账号:root默认密码为：admin
+首次登录后请立即修改管理员密码。
 请用Google Chrome浏览器来进入WEB管理界面，其他浏览器可能不兼容！！！
 
 ## 固件在线更新
