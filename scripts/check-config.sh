@@ -12,7 +12,7 @@ while IFS= read -r option; do
         echo "::error::最终配置缺少 $option"
         failed=1
     fi
-done < <(grep -E '^(CONFIG_PACKAGE_.*=y|CONFIG_SIGNATURE_CHECK=y|# CONFIG_USE_APK is not set)$' "$requested")
+done < <(grep -E '^(CONFIG_PACKAGE_.*=y|CONFIG_SIGNATURE_CHECK=y|CONFIG_DROPBEAR_SFTPSERVER=y|# CONFIG_USE_APK is not set)$' "$requested")
 
 packages=$(sed -n 's/^CONFIG_PACKAGE_\(.*\)=y$/\1/p' "$generated")
 if [[ -n "$manifest" ]]; then
@@ -21,7 +21,7 @@ if [[ -n "$manifest" ]]; then
 fi
 for pkg in luci-theme-mmwx luci-app-store luci-app-firewall luci-app-package-manager luci-compat \
     taskd luci-lib-taskd luci-lib-xterm opkg luci-mod-network luci-mod-system luci-mod-status \
-    rpcd jshn jsonfilter curl ca-bundle flock; do
+    dropbear openssh-sftp-server rpcd jshn jsonfilter curl ca-bundle flock; do
     if ! grep -Fxq "$pkg" <<< "$packages"; then
         echo "::error::缺少组件 $pkg"
         failed=1
